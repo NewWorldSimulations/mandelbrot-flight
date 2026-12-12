@@ -12,7 +12,7 @@ Fly over the Mandelbrot set on a flat plane, tilt the camera, and dive into the 
 | Dive or ascend | Scroll, E / Q or + / − buttons | Pinch or use + / − |
 | Return to the opening view | R or Reset | Reset |
 
-Flick to keep moving after you lift your fingers. Tap the view to stop, or pause briefly before releasing for a precise stop. The app skips momentum when your device requests reduced motion.
+Flick to coast for several seconds after you lift your fingers. Tilt and zoom slow down sooner than flight and rotation. Tap the view to stop, or pause briefly before releasing for a precise stop. The app skips momentum when your device requests reduced motion.
 
 ## Run locally
 

@@ -486,12 +486,18 @@ function glide(now){
   const m=inertia
   const dt=Math.max(0,(now-m.time)/1000)
   if(dt>.25||reducedMotion.matches){inertia=null;return}
-  // Integrate the exponential exactly to keep fling distance independent of FPS.
-  const drag=m.pan?4.5:5.5
-  const decay=Math.exp(-drag*dt),step=(1-decay)/drag
+  // Let flight and rotation drift. Slow tilt and zoom sooner so a flick
+  // doesn't immediately hit the pitch limit or overshoot a small target.
+  const horizontalDrag=m.pan ? .85 : 1.15
+  const verticalDrag=m.pan ? horizontalDrag : 2.25
+  const zoomDrag=2.25
+  // Integrate each exponential exactly for a consistent distance at any FPS.
+  const dx=Math.exp(-horizontalDrag*dt)
+  const dy=Math.exp(-verticalDrag*dt)
+  const dz=Math.exp(-zoomDrag*dt)
   m.time=Math.max(now,m.time)
-  steer(m.vx*step,m.vy*step,m.vz*step,m.pan)
-  m.vx*=decay;m.vy*=decay;m.vz*=decay
+  steer(m.vx*(1-dx)/horizontalDrag,m.vy*(1-dy)/verticalDrag,m.vz*(1-dz)/zoomDrag,m.pan)
+  m.vx*=dx;m.vy*=dy;m.vz*=dz
   if(!m.pan&&((pitch<=.47&&m.vy<0)||(pitch>=1.57&&m.vy>0)))m.vy=0
   if(zoom===0&&m.vz<0||zoom===32&&m.vz>0)m.vz=0
   if(Math.hypot(m.vx,m.vy,m.vz*150)<3)inertia=null
