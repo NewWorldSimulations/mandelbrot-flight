@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+<meta charset=utf-8>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mandelbrot Flight</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#05101e;color:#f2f7fc;font:14px system-ui;user-select:none;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+header,footer,aside,button,.hint{display:flex;align-items:center;gap:10px}
+header,footer{position:fixed;left:0;right:0;padding:clamp(18px,3vw,36px);pointer-events:none;text-shadow:0 2px 6px #0008}
+header{top:0;background:linear-gradient(#030c19cd,transparent)}
+footer{bottom:0;background:linear-gradient(transparent,#030c19da);gap:28px}
+strong{font-size:20px;font-weight:600;letter-spacing:-.65px;margin-right:auto}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.brand{width:39px;height:39px;color:#ffc580}
+button,aside,kbd{background:#061524bb;border:1px solid #d8edff42;color:inherit;border-radius:22px}
+button{font:500 13px system-ui;pointer-events:auto;height:39px;padding:0 16px;gap:8px;touch-action:none;cursor:pointer}
+button:hover{background:#27445a}
+button:active{color:#ffcb85}
+#valley svg{color:#ffca88}
+output{font:17px ui-monospace,monospace;color:#ffcc8e}
+small{font:10px ui-monospace,monospace;letter-spacing:2px;color:#bfd1e1;display:block;margin-bottom:4px}
+i{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:8px;height:8px;border:1px solid white;border-radius:50%;box-shadow:0 0 4px black;pointer-events:none}
+aside{position:fixed;top:50%;right:clamp(18px,3vw,36px);transform:translateY(-50%);flex-direction:column;gap:0}
+aside button{width:42px;height:43px;padding:0;justify-content:center;border:0;background:transparent}
+aside:before{content:'';position:absolute;top:50%;width:24px;border-bottom:1px solid #fff3}
+footer div:first-child{margin-right:auto}
+.hint{font-size:13px;gap:8px;color:#d0dfef}
+kbd{display:flex;justify-content:center;align-items:center;width:23px;height:23px;border-radius:5px;font:12px monospace;margin-right:-4px}
+kbd:last-of-type{margin-right:1px}
+.touch{display:none}
+@media(pointer:coarse){.hint{display:none}.touch{display:block;font-size:13px}}
+@media(max-width:720px){footer{gap:12px}.hint{font-size:11px}strong{font-size:16px}header{gap:7px}header button{padding:0 10px;font-size:12px}.brand{width:28px}#reset span{display:none}#valley svg{display:none}kbd{width:18px;height:19px;font-size:10px}}
+@media(max-width:520px){aside{top:auto;bottom:75px;transform:none}.hint{font-size:0;gap:4px}footer{gap:8px}output{font-size:14px}}
+@media(max-width:370px){strong{max-width:92px}header{padding:12px}}
+</style>
+<canvas aria-label="Mandelbrot plane"></canvas>
+<header>
+<svg class=brand viewBox="0 0 40 40"><path d="M2 32 20 5 38 32H2ZM8 32 20 14 32 32M14 32 20 23 26 32"/></svg>
+<strong>Mandelbrot Flight</strong>
+<button id=valley><svg viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 0 12 21C21 21 22 7 13 7 5 7 6 17 12 17 16 17 17 11 13 11 11 11 11 13 12 13"/></svg>Seahorse Valley</button>
+<button id=reset aria-label="Reset view" title="Reset view (R)"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 1 6M4 5v6h6"/></svg><span>Reset</span></button>
+</header>
+<i></i>
+<aside>
+<button id=plus aria-label="Dive" title="Dive (E)"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></button>
+<button id=minus aria-label="Ascend" title="Ascend (Q)"><svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg></button>
+</aside>
+<footer>
+<div><small>ZOOM</small><output></output></div>
+<div class=hint><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Fly</div>
+<div class=hint><svg viewBox="0 0 24 24"><path d="M3 12h18M12 3v18M6 9l-3 3 3 3M18 9l3 3-3 3M9 6l3-3 3 3M9 18l3 3 3-3"/></svg> Drag to look</div>
+<div class=hint><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg>Scroll to dive</div>
+<div class=touch>Drag to fly · Pinch to dive</div>
+</footer>
+<script>
+
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),readout=document.querySelector('output')
+const keys=new Set(), pointers=new Map(), clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
+let x,y,angle,pitch,zoom,target,dirty=true,refine=true,last=0
+function home(){
+ const portrait=innerWidth/innerHeight<.83
+ x=portrait?-.55:-.743643887037151;y=portrait?0:-.13182590420533;angle=portrait?1.35:-.19;pitch=portrait?1.12:.76;target=zoom=0;dirty=true
+}
+home()
+reset.onclick=home
+valley.onclick=()=>{x=-.743643887037151;y=.13182590420533;zoom=target=9;dirty=true}
+// Sample the complex plane. Zero marks the interior. Outside, combine
+// distance and continuous escape time into a single color coordinate.
+function sample(a,b,limit){
+  const bb=b*b,q=(a-.25)**2+bb
+  if(q*(q+a-.25)<=.25*bb||(a+1)**2+bb<=.0625)return 0
+  let r=a,t=b,dr=1,di=0,m=r*r+bb,n=1
+  while(m<256&&n<limit){
+    const next=2*(r*dr-t*di)+1
+    di=2*(r*di+t*dr)
+    dr=next
+    t=2*r*t+b
+    r=2*r*r-m+a
+    m=r*r+t*t
+    n++
+  }
+  if(n===limit)return 0
+  const logRadius=.5*Math.log(m)
+  const d=logRadius*Math.sqrt(m/(dr*dr+di*di))
+  const mu=n+1-Math.log2(logRadius)
+  const z=Math.log2(d)+.24*Math.cos(3.14*mu)+.06*Math.cos(6.28*mu)
+  return Math.max(1,Math.min(65535,32768+Math.round(256*z)))
+}
+
+// Each horizontal screen row intersects the plane along a straight line.
+// Its sampling interval varies with depth, giving a perspective view.
+function scanline(camera,row){
+  const {x,y,w,h,f,D,s,c,sn,cs,scale}=camera
+  const v=(h*.5-row)/f,den=Math.max(.0001,sn-v*cs)
+  const depth=D*sn/den,forward=v*D/den
+  const unit=depth/f/scale
+  return {ax:x-s*forward/scale-c*unit*w*.5,ay:y+c*forward/scale-s*unit*w*.5,
+          dx:c*unit,dy:s*unit}
+}
+
+function planeWorker(){
+  onmessage=({data:job})=>{
+    let tile
+    if(job.camera){
+      // On settling, calculate fresh samples in screen space. This bypasses
+      // all cached texture resolutions, even at a grazing angle.
+      const {camera,from,count,limit}=job
+      const w=camera.w
+      tile=new Uint16Array(w*count)
+      for(let i=0;i<count;i++){
+        const {ax,ay,dx,dy}=scanline(camera,from+i+.5)
+        for(let j=0;j<w;j++){
+          tile[i*w+j]=sample(ax+dx*(j+.5),ay+dy*(j+.5),limit)
+        }
+      }
+    }else{
+      const {level,tx,ty}=job,unit=2**(-level-5)
+      const limit=128+Math.max(0,level-2)*18
+      // Shared border samples keep interpolation continuous across tiles.
+      tile=new Uint16Array(129*129)
+      for(let i=0;i<=128;i++){
+        const b=(ty*128+i)*unit
+        for(let j=0;j<=128;j++)tile[i*129+j]=sample((tx*128+j)*unit,b,limit)
+      }
+    }
+    postMessage({job,tile},[tile.buffer])
+  }
+}
+// Sliding maps cover successive powers of two. Tag wrapped slots with
+// their absolute coordinates so a long jump never reads stale texels.
+const maps=new Map(), workers=[]
+let serial=0, queue=[], plan='', updated=false
+const workerURL=URL.createObjectURL(new Blob([sample.toString(),'\n',scanline.toString(),'\n(',planeWorker.toString(),')()'],{type:'text/javascript'}))
+for(let k=0;k<(navigator.hardwareConcurrency>=6?3:2);k++){
+  const worker=new Worker(workerURL)
+  workers.push(worker)
+  worker.onmessage=({data:{job,tile}})=>{
+    if(job.camera){
+      finishStrip(job,tile)
+      worker.job=null
+      feed(worker)
+      return
+    }
+    const map=maps.get(job.level)
+    const {tx,ty,id}=job
+    if(map&&map.id===id){
+      const slot=(ty&15)*16+(tx&15)
+      map.tiles[slot]=tile
+      map.tx[slot]=tx
+      map.ty[slot]=ty
+      updated=true
+    }
+    worker.job=null
+    feed(worker)
+  }
+}
+function feed(worker){
+  if(worker.job||!queue.length)return
+  worker.job=queue.pop()
+  worker.postMessage(worker.job)
+}
+function schedule(idle){
+  const level=Math.floor(zoom),scale=2**zoom
+  const key=[level,Math.round(x*scale*6),Math.round(y*scale*6),Math.round(zoom*8),Math.round(angle*8),Math.round(pitch*8),innerWidth,innerHeight,idle].join()
+  if(plan===key)return
+  plan=key
+  queue=[]
+  for(const [l,map] of maps)if(l<level-2||l>level+3){
+    maps.delete(l)
+  }
+  const desired=[Math.max(0,level-1),level+1,level+2,level+3]
+  const f=Math.max(innerHeight*.98,innerWidth*.58)
+  const D=viewDistance(f,innerWidth,innerHeight)
+  const X=innerWidth/(2*f),Y=innerHeight/(2*f)
+  const cs=Math.cos(pitch),sn=Math.sin(pitch),c=Math.cos(angle),s=Math.sin(angle)
+  for(const l of desired){
+    let map=maps.get(l)
+    if(!map){
+      map={id:serial++,tiles:new Array(256),
+           tx:new Float64Array(256).fill(NaN),ty:new Float64Array(256),unit:2**(l+5)}
+      maps.set(l,map)
+    }
+    const size=map.unit/(128*scale)
+    const cx=x*size*scale,cy=y*size*scale
+    const radius=Math.min(7.45,(l<=level?7:l<=level+1?5:3.8)*size+.55)
+    const range=Math.min(8,Math.ceil(radius))
+    for(let i=Math.floor(cy)-range;i<Math.floor(cy)+range;i++){
+      for(let j=Math.floor(cx)-range;j<Math.floor(cx)+range;j++){
+        const dist=Math.hypot(j+.5-cx,i+.5-cy)
+        if(dist>radius+.26)continue
+        // Frustum cull the high resolution levels, including the tile diagonal.
+        const x0=(j+.5-cx)/size,y0=(i+.5-cy)/size
+        const forward=y0*c-x0*s,side=Math.abs(x0*c+y0*s)
+        const pad=.74/size+.15
+        const far=D+(forward+pad)*cs
+        if(l>=level+2 && (side-pad>X*far||(forward-pad)*sn>Y*far||
+           (forward+pad)*sn < -Y*far))continue
+        const slot=(i&15)*16+(j&15)
+        if(map.tx[slot]===j&&map.ty[slot]===i)continue
+        if(workers.some(w=>w.job&&w.job.id===map.id&&w.job.tx===j&&w.job.ty===i))continue
+        queue.push({level:l,id:map.id,tx:j,ty:i,priority:l+dist/size*.32})
+      }
+    }
+  }
+  queue.sort((a,b)=>b.priority-a.priority)
+  workers.forEach(feed)
+}
+
+// Smooth color gradients follow the boundary without displacing the plane.
+const stops=[
+ [-18,7,31,58],[-13,18,76,109],[-11,53,169,190],[-9,255,241,187],
+ [-7.3,255,172,76],[-6,202,79,49],[-4.9,69,36,76],[-3.8,24,79,128],
+ [-2.9,34,166,190],[-2,16,91,135],[-1,10,41,78],[0,7,24,47],[1,5,16,31],[5,3,9,20]
+]
+const colors=new Uint32Array(65536)
+colors[0]=0xff140904
+let paletteZoom=-1
+function setPalette(){
+  const offset=Math.round(zoom*256)
+  if(offset===paletteZoom)return
+  paletteZoom=offset
+  const lo=32768-18*256-offset,hi=32768+5*256-offset
+  let p=1
+  for(let k=lo;k<=hi;k++){
+    const z=(k+offset-32768)/256
+    while(stops[p][0]<z)p++
+    const [z0,r,g,b]=stops[p-1],[z1,R,G,B]=stops[p]
+    const t=(z-z0)/(z1-z0)
+    const glow=.5+.5*Math.cos(z*12)
+    const light=.91+.09*glow+.14*glow**9
+    colors[k]=0xff000000|Math.min(255,(r+t*(R-r))*light)|
+      Math.min(255,(g+t*(G-g))*light)<<8|Math.min(255,(b+t*(B-b))*light)<<16
+  }
+  colors.fill(colors[lo],1,lo)
+  colors.fill(colors[hi],hi)
+}
+function cameraFor(budget,oversample=1){
+  const ratio=Math.min(devicePixelRatio*oversample,Math.sqrt(budget/(innerWidth*innerHeight)))
+  const w=Math.max(1,Math.round(innerWidth*ratio)),h=Math.max(1,Math.round(innerHeight*ratio))
+  const f=Math.max(h*.98,w*.58)
+  return {x,y,w,h,f,D:viewDistance(f,w,h),s:Math.sin(angle),c:Math.cos(angle),
+          sn:Math.sin(pitch),cs:Math.cos(pitch),scale:2**zoom}
+}
+function viewDistance(f,w,h){
+  return f/Math.min(w,h*1.58)*clamp(w/h*4.3,2.69,3.72)
+}
+const buffers=[]
+const formatter=new Intl.NumberFormat('en-US',{maximumFractionDigits:2})
+function getBuffer(w,h,index){
+  if(!buffers[index]||buffers[index].frame.width!==w||buffers[index].frame.height!==h){
+    const frame=ctx.createImageData(w,h)
+    buffers[index]={frame,pixels:new Uint32Array(frame.data.buffer)}
+  }
+  return buffers[index]
+}
+function display(frame){
+  if(canvas.width!==frame.width||canvas.height!==frame.height){
+    canvas.width=frame.width
+    canvas.height=frame.height
+  }
+  ctx.putImageData(frame,0,0)
+}
+// Filter in color space so an inside/outside transition doesn't invent
+// extra fractal bands. Interpolate red and blue together in packed RGB.
+function mix(a,b,t){
+  const rb=0xff00ff
+  return (((a&rb)*(256-t)+(b&rb)*t)>>>8&rb)|
+         (((a&65280)*(256-t)+(b&65280)*t)>>>8&65280)
+}
+function* render(quality){
+  setPalette()
+  const camera=cameraFor(quality?650000:motionBudget)
+  const {w,h}=camera
+  const {frame,pixels}=getBuffer(w,h,quality)
+  const layers=[...maps.values()].sort((a,b)=>b.unit-a.unit)
+  for(let row=0;row<h;row++){
+    if(quality&&row%32===0)yield
+    const {ax,ay,dx,dy}=scanline(camera,row+.5)
+    const primary=layers[0].unit/128
+    let prevX=NaN,prevY=NaN,tile=null,res=0
+    for(let j=0;j<w;j++){
+      const u=ax+(j+.5)*dx,b=ay+(j+.5)*dy
+      const blockX=Math.floor(u*primary),blockY=Math.floor(b*primary)
+      if(blockX!==prevX||blockY!==prevY){
+        prevX=blockX;prevY=blockY;tile=null
+        for(let k=0;k<layers.length;k++){
+          const layer=layers[k]
+          res=layer.unit
+          const tx=Math.floor(u*res/128),ty=Math.floor(b*res/128)
+          const slot=(ty&15)*16+(tx&15)
+          if(layer.tx[slot]===tx&&layer.ty[slot]===ty){
+            tile=layer.tiles[slot]
+            break
+          }
+        }
+      }
+      if(!tile){pixels[row*w+j]=0xff170d06;continue}
+      const px=u*res,py=b*res,ix=Math.floor(px),iy=Math.floor(py)
+      const idx=(iy&127)*129+(ix&127)
+      const fx=(px-ix)*256|0,fy=(py-iy)*256|0
+      const top=mix(colors[tile[idx]],colors[tile[idx+1]],fx)
+      const bottom=mix(colors[tile[idx+129]],colors[tile[idx+130]],fx)
+      pixels[row*w+j]=0xff000000|mix(top,bottom,fy)
+    }
+  }
+  display(frame)
+}
+
+let finalPass=null,version=0
+function sharpen(){
+  const camera=cameraFor(2600000,1.65)
+  const {w,h}=camera
+  const {frame,pixels}=getBuffer(w,h,2)
+  const id=++version
+  const rows=Math.max(2,Math.floor(16000/w))
+  for(let from=0;from<h;from+=rows){
+    queue.push({camera,from,count:Math.min(rows,h-from),limit:Math.floor(180+zoom*20),id})
+  }
+  finalPass={frame,pixels,id,left:queue.length}
+  workers.forEach(feed)
+}
+function finishStrip(job,tile){
+  if(!finalPass||finalPass.id!==job.id||dirty)return
+  const {frame,pixels}=finalPass
+  const base=job.from*frame.width
+  for(let k=0;k<tile.length;k++)pixels[base+k]=colors[tile[k]]
+  if(--finalPass.left===0){
+    display(frame)
+    refine=false
+    finalPass=null
+  }
+}
+onkeydown=e=>{keys.add(e.key.toLowerCase());if(e.key==='r')home()}
+onkeyup=e=>keys.delete(e.key.toLowerCase())
+onblur=()=>keys.clear()
+onresize=()=>dirty=true
+canvas.onwheel=e=>{e.preventDefault();target=clamp(target-e.deltaY*.003,0,32)}
+for(const [btn,key] of [[plus,'e'],[minus,'q']]){
+ btn.onpointerdown=e=>{btn.setPointerCapture(e.pointerId);keys.add(key);target=clamp(target+(key==='e'?.25:-.25),0,32)}
+ btn.onlostpointercapture=()=>keys.delete(key)
+}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e)}
+canvas.onlostpointercapture=e=>pointers.delete(e.pointerId)
+function move(right,forward){
+ x+=(right*Math.cos(angle)-forward*Math.sin(angle))/2**zoom
+ y+=(right*Math.sin(angle)+forward*Math.cos(angle))/2**zoom;dirty=true
+}
+canvas.onpointermove=e=>{
+ const p=pointers.get(e.pointerId);if(!p)return
+ const dx=e.clientX-p.clientX,dy=e.clientY-p.clientY
+ if(pointers.size===2){
+  const other=[...pointers.values()].find(o=>o!==p)
+  const dist=a=>Math.max(1,Math.hypot(a.clientX-other.clientX,a.clientY-other.clientY))
+  target=clamp(target+Math.log2(dist(e)/dist(p)),0,32)
+ }else if(e.shiftKey||e.pointerType==='touch')move(-dx*3.55/innerWidth,dy*4/innerWidth)
+ else{angle+=dx*.005;pitch=clamp(pitch+dy*.005,.47,1.57);dirty=true}
+ pointers.set(e.pointerId,e)
+}
+
+let motionBudget=190000,changed=0,painted=0
+// Refinement renders into a separate buffer in cancellable slices.
+let pass=null,mid=false,intermediate=0
+const scheduler=new MessageChannel()
+scheduler.port1.onmessage=()=>{
+  if(!pass||dirty)return
+  const start=performance.now()
+  do{
+    if(pass.next().done){
+      pass=null
+      return
+    }
+  }while(performance.now()-start<6)
+  scheduler.port2.postMessage(0)
+}
+function tick(now){
+ const dt=Math.min(.1,(now-last)/1000);last=now
+ const axis=(a,b)=>keys.has(a)-keys.has(b)
+ const u=axis('d','a'),v=axis('w','s')
+ if(u||v)move(u*dt,v*dt)
+ target=clamp(target+axis('e','q')*dt*2,0,32)
+ if(target!==zoom){zoom+= (target-zoom)*(1-Math.exp(-10*dt));if(Math.abs(target-zoom)<.001)zoom=target;dirty=true}
+ if(dirty){
+   changed=now
+   pass=null;mid=false
+   if(finalPass){
+     finalPass=null
+     queue=[]
+     plan=''
+   }
+   readout.value=formatter.format(2**zoom)+'×'
+ }
+ const idle=now-changed>165
+ schedule(idle)
+ const fine=idle&&!queue.length&&!workers.some(w=>w.job)
+ if(dirty||(updated&&!mid&&now-painted>70)){
+   const start=performance.now()
+   render(0).next()
+   const cost=performance.now()-start
+   if(dirty&&cost>15)motionBudget=Math.max(98000,motionBudget*.85)
+   else if(dirty&&cost<8)motionBudget=Math.min(440000,motionBudget*1.08)
+   painted=now
+   refine=true
+   updated=dirty=false
+ }
+ if(idle&&refine&&!pass&&!finalPass&&(fine||((!mid||updated&&now-intermediate>560)&&now-changed>360))){
+   mid=true;intermediate=now;updated=false
+   if(fine)sharpen()
+   else{
+     pass=render(1)
+     scheduler.port2.postMessage(0)
+   }
+ }
+ requestAnimationFrame(tick)
+}
+requestAnimationFrame(tick)
+</script>
+</html>
