@@ -7,9 +7,12 @@ Fly over the Mandelbrot set on a flat plane, tilt the camera, and dive into the 
 | Action | Desktop | Touch |
 | --- | --- | --- |
 | Fly | W, A, S, D or Shift + drag | Drag |
-| Rotate and tilt | Drag | — |
+| Tilt | Drag vertically | Slide two fingers up or down together |
+| Rotate | Drag horizontally | Slide two fingers sideways together |
 | Dive or ascend | Scroll, E / Q or + / − buttons | Pinch or use + / − |
 | Return to the opening view | R or Reset | Reset |
+
+Flick to keep moving after you lift your fingers. Tap the view to stop, or pause briefly before releasing for a precise stop. The app skips momentum when your device requests reduced motion.
 
 ## Run locally
 

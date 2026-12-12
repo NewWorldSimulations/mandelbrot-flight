@@ -31,9 +31,10 @@ footer div:first-child{margin-right:auto}
 kbd{display:flex;justify-content:center;align-items:center;width:23px;height:23px;border-radius:5px;font:12px monospace;margin-right:-4px}
 kbd:last-of-type{margin-right:1px}
 .touch{display:none}
-@media(pointer:coarse){.hint{display:none}.touch{display:block;font-size:13px}}
+@media(pointer:coarse){.hint{display:none}.touch{display:block;font-size:12px;text-align:right;line-height:1.55;color:#dbeaf7}}
 @media(max-width:720px){footer{gap:12px}.hint{font-size:11px}strong{font-size:16px}header{gap:7px}header button{padding:0 10px;font-size:12px}.brand{width:28px}#reset span{display:none}#valley svg{display:none}kbd{width:18px;height:19px;font-size:10px}}
 @media(max-width:520px){aside{top:auto;bottom:75px;transform:none}.hint{font-size:0;gap:4px}footer{gap:8px}output{font-size:14px}}
+@media(max-width:370px){footer{padding:12px}.touch{font-size:11px}output{font-size:12px}}
 @media(max-width:370px){strong{max-width:92px}header{padding:12px}}
 </style>
 <canvas aria-label="Mandelbrot plane"></canvas>
@@ -53,7 +54,7 @@ kbd:last-of-type{margin-right:1px}
 <div class=hint><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Fly</div>
 <div class=hint><svg viewBox="0 0 24 24"><path d="M3 12h18M12 3v18M6 9l-3 3 3 3M18 9l3 3-3 3M9 6l3-3 3 3M9 18l3 3 3-3"/></svg> Drag to look</div>
 <div class=hint><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg>Scroll to dive</div>
-<div class=touch>Drag to fly · Pinch to dive</div>
+<div class=touch>Drag to fly · Pinch to dive<br>Two fingers ↑↓ tilt · ↔ rotate</div>
 </footer>
 <script>
 
@@ -61,12 +62,27 @@ const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),readou
 const keys=new Set(), pointers=new Map(), clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 let x,y,angle,pitch,zoom,target,dirty=true,refine=true,last=0
 function home(){
+ cancelFlight()
  const portrait=innerWidth/innerHeight<.83
  x=portrait?-.55:-.743643887037151;y=portrait?0:-.13182590420533;angle=portrait?1.35:-.19;pitch=portrait?1.12:.76;target=zoom=0;dirty=true
 }
-home()
-reset.onclick=home
-valley.onclick=()=>{x=-.743643887037151;y=.13182590420533;zoom=target=9;dirty=true}
+function visitValley(){
+  cancelFlight()
+  x=-.743643887037151
+  y=.13182590420533
+  zoom=target=9
+  dirty=true
+}
+// Some browsers suppress the synthesized click just after a multitouch
+// gesture. Use the touch release for those taps and click for keyboard/mouse.
+for(const [button,action] of [[reset,home],[valley,visitValley]]){
+  button.onpointerup=e=>{
+    if(e.pointerType!=='touch'||!e.isPrimary)return
+    const hit=document.elementFromPoint(e.clientX,e.clientY)
+    if(button.contains(hit))action()
+  }
+  button.onclick=e=>{if(e.pointerType!=='touch')action()}
+}
 // Sample the complex plane. Zero marks the interior. Outside, combine
 // distance and continuous escape time into a single color coordinate.
 function sample(a,b,limit){
@@ -333,33 +349,154 @@ function finishStrip(job,tile){
     finalPass=null
   }
 }
-onkeydown=e=>{keys.add(e.key.toLowerCase());if(e.key==='r')home()}
-onkeyup=e=>keys.delete(e.key.toLowerCase())
-onblur=()=>keys.clear()
-onresize=()=>dirty=true
-canvas.onwheel=e=>{e.preventDefault();target=clamp(target-e.deltaY*.003,0,32)}
-for(const [btn,key] of [[plus,'e'],[minus,'q']]){
- btn.onpointerdown=e=>{btn.setPointerCapture(e.pointerId);keys.add(key);target=clamp(target+(key==='e'?.25:-.25),0,32)}
- btn.onlostpointercapture=()=>keys.delete(key)
+// Interpret both contacts together once per frame. Pointer events arrive
+// one finger at a time, even when both fingers move in parallel.
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)')
+let gesture=null, inertia=null, pending=false
+function stopMotion(){
+  inertia=null
+  target=zoom
 }
-canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e)}
-canvas.onlostpointercapture=e=>pointers.delete(e.pointerId)
+function cancelFlight(){
+  stopMotion()
+  keys.clear()
+  pointers.clear()
+  gesture=null
+  pending=false
+}
+onkeydown=e=>{
+  const key=e.key.toLowerCase()
+  if('wasdeq'.includes(key))inertia=null
+  keys.add(key)
+  if(key==='r')home()
+}
+onkeyup=e=>keys.delete(e.key.toLowerCase())
+onblur=cancelFlight
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelFlight()})
+onresize=()=>{cancelFlight();dirty=true}
+canvas.onwheel=e=>{
+  e.preventDefault()
+  inertia=null
+  target=clamp(target-e.deltaY*.003,0,32)
+}
+for(const [btn,key] of [[plus,'e'],[minus,'q']]){
+  btn.onpointerdown=e=>{
+    inertia=null
+    btn.setPointerCapture(e.pointerId)
+    keys.add(key)
+    target=clamp(target+(key==='e'?.25:-.25),0,32)
+  }
+  btn.onlostpointercapture=()=>keys.delete(key)
+}
 function move(right,forward){
- x+=(right*Math.cos(angle)-forward*Math.sin(angle))/2**zoom
- y+=(right*Math.sin(angle)+forward*Math.cos(angle))/2**zoom;dirty=true
+  x+=(right*Math.cos(angle)-forward*Math.sin(angle))/2**zoom
+  y+=(right*Math.sin(angle)+forward*Math.cos(angle))/2**zoom
+  dirty=true
+}
+function steer(dx,dy,dz,pan){
+  if(pan){
+    const f=Math.max(innerHeight*.98,innerWidth*.58)
+    const unit=viewDistance(f,innerWidth,innerHeight)/f
+    move(-dx*unit,dy*unit/Math.sin(pitch))
+  }else{
+    angle+=dx*.005
+    pitch=clamp(pitch+dy*.005,.47,1.57)
+    dirty=true
+  }
+  if(dz)zoom=target=clamp(zoom+dz,0,32)
+}
+function beginGesture(time,remaining=false){
+  const [a,b]=pointers.values()
+  if(!a||pointers.size>2){gesture=null;return}
+  const pan=!b&&(a.pointerType==='touch'||a.shiftKey)
+  const span=b?Math.max(8,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)):0
+  gesture={a,b,pan,span,slop:remaining?8:a.pointerType==='touch'?3:0,
+    history:[{time,dx:0,dy:0,dz:0}]}
+}
+const deadzone=(value,margin)=>Math.sign(value)*Math.max(0,Math.abs(value)-margin)
+function applyGesture(){
+  if(!pending||!gesture)return
+  pending=false
+  const {a,b,pan,span,slop,history}=gesture
+  const first=pointers.get(a.pointerId)
+  let dx=first.clientX-a.clientX,dy=first.clientY-a.clientY,dz=0,time=first.timeStamp
+  if(b){
+    const second=pointers.get(b.pointerId)
+    time=Math.max(time,second.timeStamp)
+    const gap=Math.hypot(first.clientX-second.clientX,first.clientY-second.clientY)
+    // A stationary finger or an opposing pair should only pinch. Ignore
+    // small variations in separation during a two-finger swipe.
+    const shared=(u,v)=>u*v>0?Math.sign(u)*Math.min(Math.abs(u),Math.abs(v)):0
+    dx=shared(dx,second.clientX-b.clientX)
+    dy=shared(dy,second.clientY-b.clientY)
+    dz=Math.log2(Math.max(8,span+deadzone(gap-span,4))/span)
+  }
+  dx=deadzone(dx,slop)
+  dy=deadzone(dy,slop)
+  const prev=history.at(-1)
+  if(dx===prev.dx&&dy===prev.dy&&dz===prev.dz)return
+  inertia=null
+  steer(dx-prev.dx,dy-prev.dy,dz-prev.dz,pan)
+  history.push({time,dx,dy,dz})
+  while(history.length>2&&history[1].time<time-90)history.shift()
+}
+canvas.onpointerdown=e=>{
+  applyGesture()
+  stopMotion()
+  canvas.setPointerCapture(e.pointerId)
+  pointers.set(e.pointerId,e)
+  beginGesture(e.timeStamp)
 }
 canvas.onpointermove=e=>{
- const p=pointers.get(e.pointerId);if(!p)return
- const dx=e.clientX-p.clientX,dy=e.clientY-p.clientY
- if(pointers.size===2){
-  const other=[...pointers.values()].find(o=>o!==p)
-  const dist=a=>Math.max(1,Math.hypot(a.clientX-other.clientX,a.clientY-other.clientY))
-  target=clamp(target+Math.log2(dist(e)/dist(p)),0,32)
- }else if(e.shiftKey||e.pointerType==='touch')move(-dx*3.55/innerWidth,dy*4/innerWidth)
- else{angle+=dx*.005;pitch=clamp(pitch+dy*.005,.47,1.57);dirty=true}
- pointers.set(e.pointerId,e)
+  if(!pointers.has(e.pointerId))return
+  pointers.set(e.pointerId,e)
+  pending=true
 }
-
+canvas.onpointerup=e=>{
+  if(!pointers.has(e.pointerId))return
+  applyGesture()
+  // Retain the two-finger release while the second finger lifts.
+  if(gesture&&gesture.history.length>1){
+    const {history,pan}=gesture,start=history[0],end=history.at(-1)
+    const seconds=clamp((end.time-start.time)/1000,.025,.12)
+    const limit=pan?Math.min(innerWidth,innerHeight)*.95:350
+    inertia={pan,time:end.time,
+      vx:clamp((end.dx-start.dx)/seconds,-limit,limit),
+      vy:clamp((end.dy-start.dy)/seconds,-limit,limit),
+      vz:clamp((end.dz-start.dz)/seconds,-3,3)}
+  }
+  pointers.delete(e.pointerId)
+  beginGesture(e.timeStamp,true)
+  if(!pointers.size&&inertia){
+    const age=Math.max(0,e.timeStamp-inertia.time)
+    if(reducedMotion.matches||age>=110)inertia=null
+    else{
+      const weight=clamp((110-age)/80,0,1)
+      inertia.vx*=weight;inertia.vy*=weight;inertia.vz*=weight
+      inertia.time=e.timeStamp
+    }
+  }
+}
+canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+  if(pointers.has(e.pointerId))cancelFlight()
+}
+function glide(now){
+  applyGesture()
+  if(!inertia||pointers.size)return
+  const m=inertia
+  const dt=Math.max(0,(now-m.time)/1000)
+  if(dt>.25||reducedMotion.matches){inertia=null;return}
+  // Integrate the exponential exactly to keep fling distance independent of FPS.
+  const drag=m.pan?4.5:5.5
+  const decay=Math.exp(-drag*dt),step=(1-decay)/drag
+  m.time=Math.max(now,m.time)
+  steer(m.vx*step,m.vy*step,m.vz*step,m.pan)
+  m.vx*=decay;m.vy*=decay;m.vz*=decay
+  if(!m.pan&&((pitch<=.47&&m.vy<0)||(pitch>=1.57&&m.vy>0)))m.vy=0
+  if(zoom===0&&m.vz<0||zoom===32&&m.vz>0)m.vz=0
+  if(Math.hypot(m.vx,m.vy,m.vz*150)<3)inertia=null
+}
+home()
 let motionBudget=190000,changed=0,painted=0
 // Refinement renders into a separate buffer in cancellable slices.
 let pass=null,mid=false,intermediate=0
@@ -376,6 +513,7 @@ scheduler.port1.onmessage=()=>{
   scheduler.port2.postMessage(0)
 }
 function tick(now){
+ glide(now)
  const dt=Math.min(.1,(now-last)/1000);last=now
  const axis=(a,b)=>keys.has(a)-keys.has(b)
  const u=axis('d','a'),v=axis('w','s')
