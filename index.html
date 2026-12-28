@@ -54,7 +54,7 @@ kbd:last-of-type{margin-right:1px}
 <div class=hint><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Fly</div>
 <div class=hint><svg viewBox="0 0 24 24"><path d="M3 12h18M12 3v18M6 9l-3 3 3 3M18 9l3 3-3 3M9 6l3-3 3 3M9 18l3 3 3-3"/></svg> Drag to look</div>
 <div class=hint><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg>Scroll to dive</div>
-<div class=touch>Drag to fly · Pinch to dive<br>Two fingers ↑↓ tilt · ↔ rotate</div>
+<div class=touch>Drag to fly · Pinch to dive<br>Two fingers ↑↓ tilt · Twist to rotate</div>
 </footer>
 <script>
 
@@ -393,24 +393,32 @@ function move(right,forward){
   y+=(right*Math.sin(angle)+forward*Math.cos(angle))/2**zoom
   dirty=true
 }
+const radiansPerPixel=.005
 function steer(dx,dy,dz,pan){
   if(pan){
     const f=Math.max(innerHeight*.98,innerWidth*.58)
     const unit=viewDistance(f,innerWidth,innerHeight)/f
     move(-dx*unit,dy*unit/Math.sin(pitch))
   }else{
-    angle+=dx*.005
+    angle+=dx*radiansPerPixel
     pitch=clamp(pitch+dy*.005,.47,1.57)
     dirty=true
   }
   if(dz)zoom=target=clamp(zoom+dz,0,32)
 }
+function fingerPair(a,b){
+  const dx=b.clientX-a.clientX,dy=b.clientY-a.clientY
+  const gap=Math.hypot(dx,dy)
+  // Very close contacts have an unstable bearing. Reacquire it as they separate.
+  return {gap,bearing:gap<20?null:Math.atan2(dy,dx)}
+}
 function beginGesture(time,remaining=false){
   const [a,b]=pointers.values()
   if(!a||pointers.size>2){gesture=null;return}
   const pan=!b&&(a.pointerType==='touch'||a.shiftKey)
-  const span=b?Math.max(8,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)):0
-  gesture={a,b,pan,span,slop:remaining?8:a.pointerType==='touch'?3:0,
+  const pair=b?fingerPair(a,b):null
+  gesture={a,b,pan,span:Math.max(8,pair?.gap??0),bearing:pair?.bearing,twist:0,
+    slop:remaining?8:a.pointerType==='touch'?3:0,
     history:[{time,dx:0,dy:0,dz:0}]}
 }
 const deadzone=(value,margin)=>Math.sign(value)*Math.max(0,Math.abs(value)-margin)
@@ -423,15 +431,22 @@ function applyGesture(){
   if(b){
     const second=pointers.get(b.pointerId)
     time=Math.max(time,second.timeStamp)
-    const gap=Math.hypot(first.clientX-second.clientX,first.clientY-second.clientY)
-    // A stationary finger or an opposing pair should only pinch. Ignore
-    // small variations in separation during a two-finger swipe.
-    const shared=(u,v)=>u*v>0?Math.sign(u)*Math.min(Math.abs(u),Math.abs(v)):0
-    dx=shared(dx,second.clientX-b.clientX)
-    dy=shared(dy,second.clientY-b.clientY)
+    const {gap,bearing}=fingerPair(first,second)
+    // Screen angles increase clockwise. Accumulate the shortest arc so
+    // crossing ±180 degrees doesn't reverse the turn or its momentum.
+    if(bearing!==null&&gesture.bearing!==null){
+      const delta=bearing-gesture.bearing
+      gesture.twist+=Math.atan2(Math.sin(delta),Math.cos(delta))
+    }
+    gesture.bearing=bearing
+    // Ignore small changes of bearing during a pinch or parallel swipe.
+    // Convert to the same units as a mouse drag for the existing glide.
+    dx=deadzone(gesture.twist,Math.PI/90)/radiansPerPixel
+    const otherY=second.clientY-b.clientY
+    dy=dy*otherY>0?Math.sign(dy)*Math.min(Math.abs(dy),Math.abs(otherY)):0
     dz=Math.log2(Math.max(8,span+deadzone(gap-span,4))/span)
   }
-  dx=deadzone(dx,slop)
+  if(!b)dx=deadzone(dx,slop)
   dy=deadzone(dy,slop)
   const prev=history.at(-1)
   if(dx===prev.dx&&dy===prev.dy&&dz===prev.dz)return

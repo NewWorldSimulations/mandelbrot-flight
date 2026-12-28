@@ -8,7 +8,7 @@ Fly over the Mandelbrot set on a flat plane, tilt the camera, and dive into the 
 | --- | --- | --- |
 | Fly | W, A, S, D or Shift + drag | Drag |
 | Tilt | Drag vertically | Slide two fingers up or down together |
-| Rotate | Drag horizontally | Slide two fingers sideways together |
+| Rotate | Drag horizontally | Twist two fingers clockwise or counterclockwise |
 | Dive or ascend | Scroll, E / Q or + / − buttons | Pinch or use + / − |
 | Return to the opening view | R or Reset | Reset |
 
